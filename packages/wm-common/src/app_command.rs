@@ -346,14 +346,44 @@ pub struct InvokeFocusCommand {
   pub recent_workspace: bool,
 }
 
+/// Mutually exclusive targets of `move`. `direction` must stay first:
+/// `--distance` conflicts with every other entry.
+const MOVE_TARGETS: [&str; 10] = [
+  "direction",
+  "workspace_in_direction",
+  "workspace",
+  "next_active_workspace",
+  "prev_active_workspace",
+  "next_workspace",
+  "prev_workspace",
+  "next_active_workspace_on_monitor",
+  "prev_active_workspace_on_monitor",
+  "recent_workspace",
+];
 
 #[derive(Args, Clone, Debug, PartialEq, Serialize)]
-#[group(required = true, multiple = false)]
+// Explicit group instead of the derived one, so `--distance` can sit
+// beside `--direction` while the move targets stay mutually exclusive.
+#[group(skip)]
+#[command(group(
+  clap::ArgGroup::new("move_target").required(true).args(MOVE_TARGETS)
+))]
 #[allow(clippy::struct_excessive_bools)]
 pub struct InvokeMoveCommand {
   /// Direction to move the window.
   #[clap(long)]
   pub direction: Option<Direction>,
+
+  /// Fixed step for floating windows moved with `--direction` (e.g.
+  /// `40px` or `5%`). Without it, the step scales with the window size.
+  // `requires` alone lets clap waive `direction` when a conflicting
+  // target is given, which would silently ignore the distance.
+  #[clap(
+    long,
+    requires = "direction",
+    conflicts_with_all = &MOVE_TARGETS[1..]
+  )]
+  pub distance: Option<LengthValue>,
 
   /// Move window to workspace in specified direction.
   #[clap(long)]
@@ -432,4 +462,36 @@ pub struct InvokeUpdateWorkspaceConfig {
 
   #[clap(long)]
   pub keep_alive: Option<bool>,
+}
+
+#[cfg(test)]
+mod tests {
+  use clap::Parser;
+
+  use super::InvokeCommand;
+
+  /// Parses a command string the same way the user config does.
+  fn parse(cmd: &str) -> Result<InvokeCommand, clap::Error> {
+    InvokeCommand::try_parse_from(
+      std::iter::once("").chain(cmd.split_whitespace()),
+    )
+  }
+
+  /// `--distance` is valid only alongside `--direction`.
+  #[test]
+  fn move_accepts_distance_only_with_direction() {
+    let Ok(InvokeCommand::Move(args)) =
+      parse("move --direction left --distance 40px")
+    else {
+      panic!("direction + distance should parse");
+    };
+    assert!(args.distance.is_some());
+
+    assert!(parse("move --direction left").is_ok());
+    assert!(parse("move --workspace 1").is_ok());
+    assert!(parse("move --distance 40px").is_err());
+    assert!(parse("move --workspace 1 --distance 40px").is_err());
+    assert!(parse("move --direction left --workspace 1").is_err());
+    assert!(parse("move").is_err());
+  }
 }

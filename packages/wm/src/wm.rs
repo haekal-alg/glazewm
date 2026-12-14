@@ -443,6 +443,7 @@ impl WindowManager {
               move_window_in_direction(
                 window.clone(),
                 direction,
+                args.distance.as_ref(),
                 state,
                 config,
               )?;
